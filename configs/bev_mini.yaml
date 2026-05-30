@@ -1,0 +1,33 @@
+# BEVNet config for nuScenes mini (quick experiments on RTX 2080)
+
+model:
+  backbone: efficientnet         # efficientnet | resnet50
+  bev_channels: 64              # channels per depth bin in BEV
+  num_classes: 10
+  with_velocity: false
+
+grid:
+  xbound: [-51.2, 51.2, 0.8]   # 128 × 128 BEV grid, 0.8m resolution
+  ybound: [-51.2, 51.2, 0.8]   # covers 102.4m × 102.4m around ego
+  zbound: [-10.0, 10.0, 20.0]  # single Z bin → flat BEV
+  dbound: [4.0, 45.0, 1.0]     # 41 depth bins from 4m to 45m
+
+data:
+  image_size: [256, 704]        # H × W — fits in 8GB VRAM with batch=1
+  version: v1.0-mini
+  augment: true
+
+training:
+  epochs: 24
+  batch_size: 1
+  grad_accum: 4                  # effective batch = 4
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  fp16: true
+  workers: 4
+
+# For full trainval (700 scenes, ~30h on RTX 2080):
+#   data.version: v1.0-trainval
+#   training.epochs: 24
+#   training.batch_size: 1
+#   training.grad_accum: 4
