@@ -19,6 +19,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 import torch.cuda.amp as amp
+from torch.utils.tensorboard import SummaryWriter
 
 from models.bevnet import BEVNet
 from models.head import focal_loss, reg_l1_loss, NUM_CLASSES
@@ -26,6 +27,13 @@ from data.nuscenes_dataset import NuScenesDataset
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
+
+# Optional WandB — graceful fallback if not installed
+try:
+    import wandb
+    _WANDB_OK = True
+except ImportError:
+    _WANDB_OK = False
 
 
 # ──────────────────────────────────────────────
@@ -90,6 +98,19 @@ def train(args):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     log.info(f"Device: {device}")
 
+    # ── Experiment tracking ────────────────────────────────────────────
+    use_wandb = args.wandb and _WANDB_OK
+    if args.wandb and not _WANDB_OK:
+        log.warning("WandB not installed — pip install wandb. Falling back to TensorBoard.")
+    if use_wandb:
+        wandb.init(project="drivevlm-mini", name=args.run_name, config=vars(args))
+        log.info(f"WandB run: {wandb.run.url}")
+
+    tb_dir = Path(args.output_dir) / "tensorboard"
+    tb_dir.mkdir(parents=True, exist_ok=True)
+    tb = SummaryWriter(str(tb_dir))
+    log.info(f"TensorBoard: tensorboard --logdir {tb_dir}")
+
     image_size = tuple(args.image_size)
 
     # ── Dataset ───────────────────────────────────────────────────────
@@ -128,7 +149,10 @@ def train(args):
         backbone=args.backbone,
         num_classes=NUM_CLASSES,
         with_velocity=False,    # disable velocity for simplicity; enable for NDS
+        temporal=args.temporal,
     ).to(device)
+    if args.temporal:
+        log.info("Temporal fusion ENABLED (TemporalBEVEncoder + ConvGRU)")
 
     total_params = sum(p.numel() for p in model.parameters()) / 1e6
     log.info(f"Model params: {total_params:.1f}M")
@@ -163,6 +187,7 @@ def train(args):
 
     for epoch in range(start_epoch, args.epochs):
         model.train()
+        model.reset_memory()   # clear temporal GRU state between epochs
         optimizer.zero_grad()
         running = {}
         step = 0
@@ -201,11 +226,23 @@ def train(args):
                         f"Epoch {epoch} step {step}  lr={lr:.2e}  "
                         + "  ".join(f"{k}={v:.4f}" for k, v in avg.items())
                     )
+                    global_step = epoch * len(train_loader) + i
+                    tb.add_scalar("train/lr", lr, global_step)
+                    for k, v in avg.items():
+                        tb.add_scalar(f"train/{k}_loss", v, global_step)
+                    if use_wandb:
+                        wandb.log({"train/lr": lr, "epoch": epoch,
+                                   **{f"train/{k}_loss": v for k, v in avg.items()}},
+                                  step=global_step)
                     running = {}
 
         # ── Validation ────────────────────────────────────────────────
         val_loss = validate(model, val_loader, device, args)
         log.info(f"Epoch {epoch}  val_loss={val_loss:.4f}")
+
+        tb.add_scalar("val/loss", val_loss, epoch)
+        if use_wandb:
+            wandb.log({"val/loss": val_loss, "epoch": epoch})
 
         ckpt = {
             "epoch":     epoch,
@@ -217,7 +254,11 @@ def train(args):
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             torch.save(ckpt, ckpt_dir / "best.pth")
-            log.info(f"  ↳ New best val_loss={best_val_loss:.4f}")
+            log.info(f"  -> New best val_loss={best_val_loss:.4f}")
+
+    tb.close()
+    if use_wandb:
+        wandb.finish()
 
 
 @torch.no_grad()
@@ -265,6 +306,12 @@ def parse_args():
     p.add_argument("--workers",     type=int,   default=4)
     p.add_argument("--fp16",        action="store_true", default=True)
     p.add_argument("--log_every",   type=int,   default=50)
+    p.add_argument("--wandb",       action="store_true", default=False,
+                   help="Enable WandB experiment tracking (pip install wandb first)")
+    p.add_argument("--run_name",    default=None,
+                   help="WandB run name (default: auto)")
+    p.add_argument("--temporal",    action="store_true", default=False,
+                   help="Use TemporalBEVEncoder (ConvGRU memory, BEVDet4D-style)")
     return p.parse_args()
 
 

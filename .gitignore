@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.Python
+
+# Model checkpoints — large binary files, never commit
+*.pth
+*.ckpt
+*.pt
+*.bin
+*.safetensors
+*.trt
+*.engine
+
+# Dataset — download separately, never commit
+data/nuscenes/
+data/*.tgz
+data/*.tar.gz
+data/*.zip
+
+# Generated outputs — reproducible, don't commit
+outputs/
+
+# TensorBoard logs
+runs/
+tensorboard_logs/
+
+# WandB
+wandb/
+
+# Secrets / environment
+.env
+.env.*
+secrets.json
+*.key
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Assets: allow PNG/GIF/MP4 in assets/ for README
+# (outputs/ is already excluded above, so no raw training images leak)

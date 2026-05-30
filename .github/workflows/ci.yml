@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master", "dev"]
+  pull_request:
+    branches: ["main", "master"]
+
+jobs:
+  smoke-test:
+    name: Smoke Test (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CPU dependencies
+        run: |
+          pip install --upgrade pip
+          pip install torch==2.2.0 torchvision==0.17.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install timm numpy opencv-python-headless Pillow tqdm PyYAML pyquaternion nuscenes-devkit
+
+      - name: Run smoke test (no dataset needed)
+        run: python scripts/smoke_test.py
+
+      - name: Lint — check for syntax errors
+        run: python -m py_compile train.py eval.py models/bevnet.py models/head.py models/lss.py
+
+  type-check:
+    name: Import Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal deps
+        run: |
+          pip install torch==2.2.0 torchvision==0.17.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install timm numpy PyYAML pyquaternion
+
+      - name: Check core model imports
+        run: |
+          python -c "from models.bevnet import BEVNet; print('BEVNet OK')"
+          python -c "from models.head import decode_detections; print('head OK')"
+          python -c "from models.tracker import BEVTracker; print('tracker OK')"
+          python -c "from models.terrain_nav import TerrainRelativeNav; print('terrain_nav OK')"
