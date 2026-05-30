@@ -1,6 +1,6 @@
 # DriveVLM-mini — Multi-Camera BEV Perception + Language Reasoning
 
-[![CI](https://github.com/aryansputta/bev-perception/actions/workflows/ci.yml/badge.svg)](https://github.com/aryansputta/bev-perception/actions/workflows/ci.yml)
+[![CI](https://github.com/aryanputta/bev-perception/actions/workflows/ci.yml/badge.svg)](https://github.com/aryanputta/bev-perception/actions/workflows/ci.yml)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
 [![PyTorch 2.6](https://img.shields.io/badge/pytorch-2.6%2Bcu124-orange.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
