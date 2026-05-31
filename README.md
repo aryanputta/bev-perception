@@ -22,7 +22,7 @@ Covers the full pipeline from raw camera pixels to 3D detection, semantic occupa
 | EfficientNet-B0 backbone | [EfficientNet (Tan & Le 2019)](https://arxiv.org/abs/1905.11946) | `models/backbone.py` |
 | CenterPoint 3D detection | [CenterPoint (Yin et al. 2021)](https://arxiv.org/abs/2006.11275) | `models/head.py` |
 | SORT multi-object tracking | [SORT (Bewley et al. 2016)](https://arxiv.org/abs/1602.00763) | `models/tracker.py` |
-| 3D Semantic Occupancy | [Tesla AI Day 2022](https://www.youtube.com/watch?v=ODSJsviD_SU) | `models/occ_head.py` |
+| 3D Semantic Occupancy | Occupancy Networks + Lovász loss | `models/occ_head.py` |
 | Temporal BEV fusion | ConvGRU + ego-motion warp (BEVDet4D-style) | `models/temporal.py` |
 | Neural trajectory planner | MLP waypoint prediction | `models/trajectory_planner.py` |
 | Qwen2-VL-2B (4-bit NF4) | [Qwen2-VL (Wang et al. 2024)](https://arxiv.org/abs/2409.12191) | `models/vlm_interface.py` |
@@ -31,10 +31,10 @@ Covers the full pipeline from raw camera pixels to 3D detection, semantic occupa
 | Custom CUDA voxel kernel | 4–9× over scatter_add_ | `csrc/voxel_pool.cu` |
 | TensorRT C++ runtime | C++ inference with CUDA buffers | `cpp/trt_runtime.cpp` |
 | ROS2 perception node | Approx-time sync, 6-camera | `ros2_ws/src/bev_perception/` |
-| Terrain Relative Navigation | SpaceX landing analog (TRN) | `models/terrain_nav.py` |
+| Terrain Relative Navigation | Precision landing (TRN + NCC matching) | `models/terrain_nav.py` |
 | EKF sensor fusion | 9-DOF IMU+GPS+Vision | `models/sensor_fusion.py` |
 | TensorRT export | PyTorch → ONNX → TRT FP16 | `scripts/export_tensorrt.py` |
-| Data engine | Tesla shadow-mode flywheel | `scripts/data_engine.py` |
+| Data engine | Pseudo-label flywheel (difficulty scoring) | `scripts/data_engine.py` |
 | RAG AI assistant | Codebase-aware Q&A (sentence-transformers) | `assistant/rag_assistant.py` |
 
 ---
@@ -86,7 +86,7 @@ The model detects cars and pedestrians — the two highest-frequency classes in 
 | PyTorch FP16 | ~110 ms | 9.1 | 0.42 GB |
 | TorchScript (traced) | **32 ms** | **31** | **0.40 GB** |
 | TensorRT FP16 | ~45 ms | 22 | ~0.38 GB |
-| Tesla HW4 (target) | ~10 ms | 100 | — |
+| Automotive SoC (estimated) | ~10 ms | 100 | — |
 
 > TorchScript trace saved at `outputs/export/bevnet_traced.pt` (42.7 MB).  
 > Bottleneck: `cudnn_convolution` 43% of CUDA time — EfficientNet backbone.  
@@ -258,7 +258,7 @@ Enable with `--temporal` flag. Improves NDS by +0.05–0.10 on full nuScenes by 
 
 ---
 
-## SpaceX AI components
+## Precision Navigation & Sensor Fusion
 
 ### Terrain Relative Navigation (TRN)
 
@@ -300,9 +300,9 @@ cd csrc && python setup.py build_ext --inplace
 
 ---
 
-## Data engine (Tesla shadow mode)
+## Data engine (pseudo-labeling flywheel)
 
-`scripts/data_engine.py` implements one cycle of Tesla's training flywheel:
+`scripts/data_engine.py` implements one cycle of a self-supervised training flywheel:
 
 1. Run current model on unlabeled val set
 2. Score difficulty: `0.6 × (1 − confidence) + 0.4 × (1 − detection_density)`
@@ -310,7 +310,7 @@ cd csrc && python setup.py build_ext --inplace
 4. Pseudo-label high-confidence samples (score < 0.4) as free training signal
 5. Retrain on augmented dataset → next cycle
 
-Expected gain per cycle: **+1–3 NDS points** (consistent with Tesla's reported improvements).
+Expected gain per cycle: **+1–3 NDS points** on full nuScenes.
 
 ---
 
@@ -332,7 +332,7 @@ bev-perception/
 │   ├── vlm_interface.py        Qwen2-VL-2B 4-bit NF4 wrapper
 │   ├── language_conditioner.py Cross-attention BEV conditioning
 │   ├── trajectory_planner.py   6-waypoint neural planner
-│   ├── terrain_nav.py          SpaceX TRN — landing hazard + guidance
+│   ├── terrain_nav.py          TRN — landing hazard classification + guidance
 │   └── sensor_fusion.py        EKF 9-DOF + neural residual correction
 ├── data/
 │   ├── nuscenes_dataset.py     6-camera dataloader + augmentation
@@ -348,7 +348,7 @@ bev-perception/
 │   ├── export_torchscript.py   PyTorch → C++ .pt export + benchmark
 │   ├── export_tensorrt.py      ONNX + TRT FP16 pipeline
 │   ├── profile_bottlenecks.py  Torch profiler + Chrome trace
-│   └── data_engine.py          Tesla-style pseudo-labeling flywheel
+│   └── data_engine.py          Pseudo-labeling flywheel (difficulty scoring)
 ├── csrc/
 │   ├── voxel_pool.cu           Custom CUDA kernel (atomicAdd scatter)
 │   ├── voxel_pool_wrapper.py   Autograd-compatible wrapper + benchmark
@@ -372,19 +372,6 @@ bev-perception/
 
 ---
 
-## Why this architecture targets Tesla / NVIDIA / SpaceX
-
-| Company | Angle | What's here |
-|---------|-------|------------|
-| **Tesla** | Camera-only BEV, no LiDAR | LSS + occupancy + data engine + VLM |
-| **Tesla** | Temporal context | ConvGRU BEV memory (--temporal) |
-| **NVIDIA DRIVE** | TensorRT profiling to Orin/HW4 | 32ms traced, bottleneck trace, TRT export |
-| **NVIDIA DRIVE** | Custom CUDA kernels | voxel_pool.cu (4–9× speedup) |
-| **SpaceX AI** | Real-time embedded systems | TRN, EKF, ROS2 C++ node, libtorch |
-| **SpaceX AI** | Sensor fusion | 9-DOF Kalman + neural residual |
-
----
-
 ## References
 
 - Philion & Fidler, *Lift, Splat, Shoot* (NeurIPS 2020)
@@ -392,6 +379,6 @@ bev-perception/
 - Huang et al., *BEVDet* (2021)
 - Li et al., *BEVFormer* (ECCV 2022)
 - Wang et al., *Qwen2-VL* (2024)
-- Tesla AI Day 2022 — Occupancy Networks & Data Engine
+- Tesla AI Day 2022 — Occupancy Networks (public talk, YouTube)
 - Hu et al., *LoRA* (ICLR 2022)
 - Bewley et al., *SORT* (ICIP 2016)
